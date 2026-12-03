@@ -3,6 +3,8 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -25,10 +27,19 @@ jobs:
         run: npm ci
       - name: Type & schema check (CI gate, FR-013)
         run: npx astro check
+      - name: Unit tests (CI gate, FR-018)
+        run: npm test
+      # PR 校验：仅验证静态构建可成功，不上传无消费的 Pages artifact（避免 Fork PR 权限风险）
+      - name: Verify static build (pull request only)
+        if: github.event_name == 'pull_request'
+        run: npm run build
+      # 非 PR 事件：构建并上传 Pages 产物
       - name: Build & upload site artifact
+        if: github.event_name != 'pull_request'
         uses: withastro/action@v6
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

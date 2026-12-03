@@ -8,7 +8,9 @@ interface Props {
 }
 
 const { teacher, detailed = false } = Astro.props;
-const { name, title, directions, email, ucasProfile, homepage, photo, bio } = teacher.data;
+const { name, title, advisorRole, directions, email, ucasProfile, homepage, photo, bio } =
+  teacher.data;
+const advisorLabel = advisorRole === 'phd' ? 'PhD Advisor' : "Master's Advisor";
 ---
 
 <article class:list={['teacher-card', 'card', { 'teacher-card--detailed': detailed }]}>
@@ -25,7 +27,10 @@ const { name, title, directions, email, ucasProfile, homepage, photo, bio } = te
     )}
     <div class="teacher-identity">
       <h3>{name}</h3>
-      <p class="teacher-title">{title}</p>
+      <div class="teacher-role-row">
+        <p class="teacher-title">{title}</p>
+        <span class="teacher-badge">{advisorLabel}</span>
+      </div>
       <ul class="teacher-directions" aria-label="Research directions">
         {directions.map((d) => <li>{d}</li>)}
       </ul>
@@ -66,6 +71,21 @@ const { name, title, directions, email, ucasProfile, homepage, photo, bio } = te
     height: 100%;
   }
 
+  /* 悬停微反馈：仅桌面精准指针设备；仅边框与轻投影，无位移。
+     prefers-reduced-motion 由 global.css 统一收敛过渡时长 */
+  @media (hover: hover) and (pointer: fine) {
+    .teacher-card {
+      transition:
+        border-color 0.15s ease,
+        box-shadow 0.15s ease;
+    }
+
+    .teacher-card:hover {
+      border-color: #9ec5e3;
+      box-shadow: 0 6px 20px rgb(16 43 78 / 0.06);
+    }
+  }
+
   .teacher-head {
     display: flex;
     gap: 20px;
@@ -90,10 +110,31 @@ const { name, title, directions, email, ucasProfile, homepage, photo, bio } = te
     margin: 0 0 4px;
   }
 
+  /* 职称与招生身份徽标同行展示，窄处自然换行 */
+  .teacher-role-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 10px;
+  }
+
   .teacher-title {
     color: var(--blue-deep);
-    margin: 0 0 10px;
+    margin: 0;
     font-size: 1rem;
+  }
+
+  .teacher-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border: 1px solid #bcd8eb;
+    border-radius: 999px;
+    background: #ffffff;
+    color: var(--blue-deep);
+    font-size: 0.8rem;
+    line-height: 1.5;
+    white-space: nowrap;
   }
 
   .teacher-directions {
@@ -140,27 +181,19 @@ const { name, title, directions, email, ucasProfile, homepage, photo, bio } = te
   }
 
   @media (max-width: 575.98px) {
-    /* 003 FR-003 / CHK008 / CHK038：<576px 很窄档头部——照片水平居中于卡片内容区上方；
-       其下信息区两列 Grid（1fr auto）：姓名居左、职称右对齐同行；
-       方向标签紧随该行之下、占内容整宽（CHK009）、左对齐 */
+    /* <576px 极窄档头部：照片水平居中于卡片内容区上方；
+       姓名独占一行左对齐，职称与招生徽标在其下自然换行，
+       方向标签占满卡片内宽左对齐，不挤压姓名、不溢出卡片 */
     .teacher-head {
       flex-direction: column;
       align-items: center;
     }
 
     .teacher-identity {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      align-items: baseline;
       width: 100%;
     }
 
-    .teacher-title {
-      text-align: right;
-    }
-
     .teacher-directions {
-      grid-column: 1 / -1;
       width: 100%;
     }
   }

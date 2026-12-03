@@ -3,12 +3,11 @@ import { getCollection } from 'astro:content';
 import BaseLayout from '../../components/BaseLayout.astro';
 import SectionHeading from '../../components/SectionHeading.astro';
 import NewsCard from '../../components/NewsCard.astro';
+import { sortNewsEntries } from '../../utils';
 import site from '../../../content/site.json';
 
-// FR-007：按发布日期倒序
-const news = (await getCollection('news')).sort(
-  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
-);
+// FR-007：按发布日期倒序（共享排序口径）
+const news = sortNewsEntries(await getCollection('news'));
 ---
 
 <BaseLayout title={`News · ${site.groupName} ${site.navBrand}`}>

@@ -1,40 +1,97 @@
 ---
 import { getCollection } from 'astro:content';
+import { getImage } from 'astro:assets';
 import SectionHeading from './SectionHeading.astro';
 
 // 展示顺序 = content/gallery 条目目录顺序（两位数字前缀，按 entry id 字典序）
 const photos = (await getCollection('gallery')).sort((a, b) =>
   a.id.localeCompare(b.id),
 );
+
+// 构建期派生单一清晰规格 720px WebP 缩略图（原图仅在打开查看器时按需加载）
+const items = await Promise.all(
+  photos.map(async (photo, index) => {
+    const thumb = await getImage({
+      src: photo.data.image,
+      width: 720,
+      format: 'webp',
+      quality: 75,
+    });
+    return {
+      index,
+      fullSrc: photo.data.image.src,
+      thumbSrc: thumb.src,
+      thumbWidth: thumb.attributes.width,
+      thumbHeight: thumb.attributes.height,
+      caption: photo.data.caption,
+      date: photo.data.date ?? '',
+    };
+  }),
+);
 ---
 
 {
-  photos.length > 0 && (
+  items.length > 0 && (
     <section class="section" aria-labelledby="gallery-title">
       <SectionHeading title="Gallery" id="gallery-title" />
       <div class="gallery-grid" data-gallery-grid>
-        {photos.map((photo) => (
-          <button
-            type="button"
-            class="gallery-thumb"
-            data-gallery-src={photo.data.image.src}
-            data-gallery-caption={photo.data.caption}
-            aria-label={`View larger image: ${photo.data.caption}`}
+        {items.map((item) => (
+          <a
+            class="gallery-item"
+            href={item.fullSrc}
+            data-gallery-index={item.index}
+            data-gallery-thumb={item.thumbSrc}
+            data-gallery-caption={item.caption}
+            data-gallery-date={item.date}
           >
-            <img
-              src={photo.data.image.src}
-              alt={photo.data.caption}
-              loading="lazy"
-            />
-          </button>
+            <span class="gallery-media">
+              <img
+                src={item.thumbSrc}
+                alt={item.caption}
+                width={item.thumbWidth}
+                height={item.thumbHeight}
+                loading="lazy"
+                decoding="async"
+              />
+            </span>
+            <span class="gallery-caption" lang="zh-CN">
+              {item.caption}
+            </span>
+          </a>
         ))}
       </div>
 
       <dialog class="gallery-dialog" data-gallery-dialog>
-        <figure>
-          <img data-gallery-image src="" alt="" />
-          <figcaption data-gallery-caption />
-        </figure>
+        <div class="gallery-viewer">
+          <img data-gallery-image src="" alt="" decoding="async" />
+        </div>
+        <div class="gallery-meta">
+          <p class="gallery-meta-caption" data-gallery-caption lang="zh-CN" />
+          <p class="gallery-meta-line">
+            <span class="gallery-meta-date" data-gallery-date hidden />
+            <span class="gallery-meta-counter" data-gallery-counter />
+          </p>
+        </div>
+        {items.length > 1 && (
+          <div class="gallery-controls">
+            <button
+              type="button"
+              class="gallery-nav"
+              data-gallery-prev
+              aria-label="Previous image"
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              class="gallery-nav"
+              data-gallery-next
+              aria-label="Next image"
+            >
+              →
+            </button>
+          </div>
+        )}
         <button
           type="button"
           class="gallery-close"
@@ -50,30 +107,101 @@ const photos = (await getCollection('gallery')).sort((a, b) =>
 
 <script>
   const grid = document.querySelector('[data-gallery-grid]');
-  const dialog = document.querySelector('[data-gallery-dialog]');
+  const dialog = document.querySelector('[data-gallery-dialog]') as HTMLDialogElement | null;
 
   if (grid && dialog) {
-    const image = dialog.querySelector('[data-gallery-image]');
-    const caption = dialog.querySelector('[data-gallery-caption]');
+    const image = dialog.querySelector<HTMLImageElement>('[data-gallery-image]');
+    const caption = dialog.querySelector<HTMLElement>('[data-gallery-caption]');
+    const dateEl = dialog.querySelector<HTMLElement>('[data-gallery-date]');
+    const counter = dialog.querySelector<HTMLElement>('[data-gallery-counter]');
 
-    // 事件委托：点击任一缩略图 → 填充大图并打开
-    grid.addEventListener('click', (e) => {
-      const thumb = (e.target as HTMLElement).closest<HTMLElement>('[data-gallery-src]');
-      if (!thumb || !image || !caption) return;
-      const src = thumb.dataset.gallerySrc ?? '';
-      const text = thumb.dataset.galleryCaption ?? '';
-      image.setAttribute('src', src);
-      image.setAttribute('alt', text);
-      caption.textContent = text;
-      (dialog as HTMLDialogElement).showModal();
+    const items = Array.from(grid.querySelectorAll<HTMLAnchorElement>('.gallery-item')).map(
+      (el) => ({
+        thumb: el.dataset.galleryThumb ?? '',
+        full: el.getAttribute('href') ?? '',
+        caption: el.dataset.galleryCaption ?? '',
+        date: el.dataset.galleryDate ?? '',
+        alt: el.querySelector('img')?.getAttribute('alt') ?? '',
+      }),
+    );
+
+    let currentIndex = 0;
+    // 竞态令牌：仅最新一次切图的预加载结果允许替换大图
+    let loadToken = 0;
+
+    const render = (index: number) => {
+      const item = items[index];
+      if (!item || !image) return;
+      currentIndex = index;
+      const token = ++loadToken;
+
+      // 先展示已缓存的缩略图并同步文字，避免弱网下「旧图配新文」
+      image.classList.add('is-loading');
+      image.setAttribute('src', item.thumb);
+      image.setAttribute('alt', item.alt);
+      if (caption) caption.textContent = item.caption;
+      if (counter) counter.textContent = `${index + 1} / ${items.length}`;
+      if (dateEl) {
+        dateEl.textContent = item.date;
+        dateEl.hidden = item.date === '';
+      }
+
+      // 后台预加载原图，令牌匹配时才替换；失败保留缩略图不崩溃
+      const full = new Image();
+      full.onload = () => {
+        if (token !== loadToken) return;
+        image.setAttribute('src', item.full);
+        image.classList.remove('is-loading');
+      };
+      full.onerror = () => {
+        if (token !== loadToken) return;
+        image.classList.remove('is-loading');
+      };
+      full.src = item.full;
+    };
+
+    const step = (delta: number) => {
+      if (items.length <= 1) return;
+      render((currentIndex + delta + items.length) % items.length);
+    };
+
+    // 渐进增强：启用脚本时拦截原生链接，改为打开灯箱
+    grid.addEventListener('click', (event) => {
+      const item = (event.target as HTMLElement).closest<HTMLElement>('.gallery-item');
+      if (!item) return;
+      event.preventDefault();
+      render(Number(item.dataset.galleryIndex ?? 0));
+      dialog.showModal();
+    });
+
+    dialog.querySelector('[data-gallery-prev]')?.addEventListener('click', () => step(-1));
+    dialog.querySelector('[data-gallery-next]')?.addEventListener('click', () => step(1));
+
+    // 绑定在 document 上并以 dialog.open 守卫：点击不可聚焦的灯箱内容后方向键仍生效
+    document.addEventListener('keydown', (event) => {
+      if (!dialog.open) return;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        step(-1);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        step(1);
+      }
+    });
+
+    // 任意关闭路径（含 Esc）均作废在途原图预加载
+    dialog.addEventListener('close', () => {
+      loadToken += 1;
     });
 
     // 关闭方式 1：关闭按钮；方式 2：点击遮罩（dialog 自身）；方式 3：Esc（原生默认）
     dialog.querySelector('[data-gallery-close]')?.addEventListener('click', () => {
-      (dialog as HTMLDialogElement).close();
+      dialog.close();
     });
-    dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) (dialog as HTMLDialogElement).close();
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) {
+        dialog.close();
+      }
     });
   }
 </script>
@@ -85,17 +213,31 @@ const photos = (await getCollection('gallery')).sort((a, b) =>
     gap: 14px;
   }
 
-  .gallery-thumb {
-    padding: 0;
+  /* 垂直 Flex 卡片：上方仅图片，下方常驻完整图注（零文字遮挡） */
+  .gallery-item {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     border: 1px solid var(--line);
     border-radius: 10px;
     overflow: hidden;
     background: var(--sky-soft);
-    cursor: zoom-in;
-    aspect-ratio: 4 / 3;
+    color: var(--ink);
   }
 
-  .gallery-thumb img {
+  .gallery-item:hover {
+    color: var(--ink);
+    text-decoration: none;
+    border-color: #9ec5e3;
+  }
+
+  .gallery-media {
+    display: block;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+  }
+
+  .gallery-media img {
     display: block;
     width: 100%;
     height: 100%;
@@ -103,47 +245,119 @@ const photos = (await getCollection('gallery')).sort((a, b) =>
     transition: transform 0.15s ease;
   }
 
-  .gallery-thumb:hover img {
+  .gallery-item:hover .gallery-media img {
     transform: scale(1.04);
   }
+
+  .gallery-caption {
+    display: block;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    color: var(--ink-soft);
+    /* 完整展示、自然换行、不截断 */
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  /* ---------- 灯箱 ---------- */
 
   .gallery-dialog {
     border: none;
     border-radius: 12px;
     padding: 0;
     max-width: min(92vw, 1200px);
+    max-height: 92vh;
     background: #ffffff;
+    /* 保留原生 dialog:modal 的 fixed 顶层居中；短视口下允许纵向滚动而非裁切 */
+    overflow-y: auto;
   }
 
   .gallery-dialog::backdrop {
     background: rgb(16 43 78 / 0.75);
   }
 
-  .gallery-dialog figure {
-    margin: 0;
+  .gallery-viewer {
+    display: flex;
+    justify-content: center;
+    background: #ffffff;
   }
 
   .gallery-dialog img {
     display: block;
-    max-width: 100%;
-    max-height: 82vh;
     width: auto;
     height: auto;
+    max-width: 100%;
+    max-height: 78vh;
+    margin-inline: auto;
+    transition: opacity 0.15s ease;
   }
 
-  .gallery-dialog figcaption {
+  .gallery-dialog img.is-loading {
+    opacity: 0.75;
+  }
+
+  .gallery-meta {
     padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .gallery-meta-caption {
+    margin: 0 0 6px;
     color: var(--ink);
     font-size: 1rem;
-    border-top: 1px solid var(--line);
+  }
+
+  .gallery-meta-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+  }
+
+  /* 条件日期分隔符：无 date 时元素 hidden，不残留孤立分隔符 */
+  .gallery-meta-date:not([hidden])::after {
+    content: '·';
+    margin-inline: 8px;
+  }
+
+  /* 上一张 / 下一张：桌面浮于图片两侧，热区 44×44px */
+  .gallery-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background: rgb(255 255 255 / 0.9);
+    color: var(--ink);
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 1;
+  }
+
+  [data-gallery-prev] {
+    left: 8px;
+  }
+
+  [data-gallery-next] {
+    right: 8px;
+  }
+
+  .gallery-nav:hover {
+    background: #ffffff;
   }
 
   .gallery-close {
     position: absolute;
     top: 8px;
     right: 8px;
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
     border: none;
     border-radius: 50%;
     background: rgb(255 255 255 / 0.9);
@@ -151,9 +365,30 @@ const photos = (await getCollection('gallery')).sort((a, b) =>
     font-size: 1.4rem;
     line-height: 1;
     cursor: pointer;
+    z-index: 2;
   }
 
   .gallery-close:hover {
     background: #ffffff;
+  }
+
+  /* 窄屏：翻页按钮收敛为底部控制栏，绝不叠加遮挡照片主体 */
+  @media (max-width: 767.98px) {
+    .gallery-dialog img {
+      max-height: 58vh;
+    }
+
+    .gallery-controls {
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--line);
+    }
+
+    .gallery-nav {
+      position: static;
+      transform: none;
+    }
   }
 </style>

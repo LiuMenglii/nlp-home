@@ -12,7 +12,7 @@
   --sky-soft: #f5faff;
   --line: #cfe1ee;
 
-  /* 字体：Inter 优先，系统字体回退 */
+  /* 字体：Inter 优先，系统字体回退（未随站点分发 Inter 字体文件，始终回退系统字体） */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
     Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', sans-serif;
@@ -29,6 +29,9 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* 预留滚动条槽位，消除有无滚动条页面之间的顶栏水平位移 */
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
 }
 
 body {
@@ -38,6 +41,16 @@ body {
   line-height: 1.65;
   color: var(--ink);
   background: #ffffff;
+  /* 纵向 Flex 外壳：内容不足一屏时页脚自然贴底 */
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 主内容区吸收剩余高度，把页脚推向视口底部 */
+.site-main {
+  flex: 1 0 auto;
 }
 
 /* ---------- 布局容器 ---------- */
@@ -118,6 +131,10 @@ img {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   *,
   *::before,
   *::after {

@@ -8,13 +8,11 @@ import NewsCard from '../components/NewsCard.astro';
 import TeacherCard from '../components/TeacherCard.astro';
 import PublicationItem from '../components/PublicationItem.astro';
 import Gallery from '../components/Gallery.astro';
-import { withBase } from '../utils';
+import { withBase, sortNewsEntries, sortPublications } from '../utils';
 import site from '../../content/site.json';
 
 // 新闻概览：date 倒序前 5 条（空 → 隐藏区块）
-const news = (await getCollection('news')).sort(
-  (a, b) => b.data.date.getTime() - a.data.date.getTime(),
-);
+const news = sortNewsEntries(await getCollection('news'));
 const latestNews = news.slice(0, 5);
 
 // 人员区块：teachers.json 数组顺序
@@ -22,19 +20,15 @@ const teachers = (await getCollection('teachers')).sort((a, b) =>
   a.id.localeCompare(b.id),
 );
 
-// 代表性 publications：featured 按时间降序取前 8 条，不足按时间最新补齐
+// 代表性 publications：featured 优先，非 featured 补齐至前 8 条；两组内分别按统一口径排序
 const publications = await getCollection('publications');
-const byTimeDesc = (
-  a: (typeof publications)[number],
-  b: (typeof publications)[number],
-) => b.data.year - a.data.year || a.id.localeCompare(b.id);
-const featured = publications.filter((p) => p.data.featured).sort(byTimeDesc);
-const others = publications.filter((p) => !p.data.featured).sort(byTimeDesc);
-const homePubs = [...featured, ...others].slice(0, 8);
+const featured = publications.filter((p) => p.data.featured);
+const others = publications.filter((p) => !p.data.featured);
+const homePubs = [...sortPublications(featured), ...sortPublications(others)].slice(0, 8);
 ---
 
-<BaseLayout title={`${site.groupName} - ${site.instituteZh}`}>
-  <Hero />
+<BaseLayout title={`${site.groupName} · ${site.instituteZh}`}>
+  <Hero slot="hero" />
   <Admissions />
 
   {
@@ -91,12 +85,6 @@ const homePubs = [...featured, ...others].slice(0, 8);
        卡片头部行为随共享 TeacherCard.astro 自动一致 */
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
-  }
-
-  @media (max-width: 1279.98px) {
-    .teacher-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 
   @media (max-width: 767.98px) {

@@ -1,10 +1,11 @@
 import { defineCollection } from 'astro:content';
 import { z } from 'astro/zod';
 import { glob, file } from 'astro/loaders';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { containsWidgetSyntax } from './markdown/news-widgets.mjs';
+import { assertGalleryImageSize } from './utils';
 
 // 004 FR-011：站点品牌数据校验（显式例外）。site.json 非 collection（001 §7 约定），
 // 故在本配置模块加载期直接校验——astro check / astro build 载入本文件时即执行，
@@ -81,6 +82,8 @@ function validateGalleryEntries(): void {
         `${entryPath}/index.md 的 "image" 指向的文件不存在（目标路径 ${imagePath}）——请把图片放入该条目目录`,
       );
     }
+    // 构建期强制校验单张源图 ≤ 5 MB，超限直接中断构建
+    assertGalleryImageSize(`${entryPath}/${imageName}`, statSync(imagePath).size);
     if (!fields.caption || fields.caption.trim().length === 0) {
       throw new Error(`${entryPath}/index.md 的 "caption" 字段缺失或为空——请填写中文说明`);
     }

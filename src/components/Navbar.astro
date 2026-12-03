@@ -1,21 +1,21 @@
 ---
-import { withBase, normalizePath } from '../utils';
+import { withBase, isNavItemActive } from '../utils';
 import site from '../../content/site.json';
 
 const items = [
-  { label: 'Home', href: withBase('/') },
+  { label: 'Home', href: withBase('/'), exact: true },
   { label: 'News', href: withBase('/news/') },
   { label: 'Team', href: withBase('/team/') },
   { label: 'Publications', href: withBase('/publications/') },
 ];
 
-const current = normalizePath(Astro.url.pathname);
+const currentPath = Astro.url.pathname;
 ---
 
 <header class="site-header">
   <div class="container header-inner">
     <a class="brand" href={withBase('/')}>
-      <img class="brand-logo" src={withBase(site.logo)} alt="" width={32} height={32} />
+      <img class="brand-logo" src={withBase(site.logo)} alt="" width={36} height={27} />
       <span class="brand-text">{site.navBrand}</span>
     </a>
     <nav aria-label="Main navigation">
@@ -25,9 +25,12 @@ const current = normalizePath(Astro.url.pathname);
             <li>
               <a
                 href={item.href}
-                aria-current={current === normalizePath(item.href) ? 'page' : undefined}
+                data-label={item.label}
+                aria-current={
+                  isNavItemActive(currentPath, item.href, item.exact) ? 'page' : undefined
+                }
               >
-                {item.label}
+                <span>{item.label}</span>
               </a>
             </li>
           ))
@@ -42,7 +45,9 @@ const current = normalizePath(Astro.url.pathname);
     position: sticky;
     top: 0;
     z-index: 10;
-    background: #ffffff;
+    background: rgb(255 255 255 / 0.88);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line);
   }
 
@@ -67,7 +72,8 @@ const current = normalizePath(Astro.url.pathname);
     letter-spacing: 0.02em;
   }
 
-  /* 等高对齐（CHK040 修订口径）：logo 渲染高度 = "CIGMA" 文字行盒高度（均 1.2em，随字号等比缩放） */
+  /* 等高对齐（CHK040 修订口径）：logo 渲染高度 = "CIGMA" 文字行盒高度（均 1.2em，随字号等比缩放）；
+     固有尺寸 36×27 与 public/logo.svg 的 4:3 viewBox 匹配 */
   .brand-logo {
     height: 1.2em;
     width: auto;
@@ -92,11 +98,29 @@ const current = normalizePath(Astro.url.pathname);
     padding: 0;
   }
 
+  /* 单格 inline-grid：可见文本与零高度粗体伪元素叠在同一格，
+     始终按粗体宽度占位——激活态加粗不产生任何横向位移 */
   .nav-list a {
-    display: inline-block;
+    display: inline-grid;
+    place-items: center;
     padding: 6px 2px;
     font-size: 1rem;
     color: var(--ink-soft);
+  }
+
+  .nav-list a > span,
+  .nav-list a::after {
+    grid-area: 1 / 1;
+  }
+
+  .nav-list a::after {
+    content: attr(data-label);
+    font-weight: 600;
+    height: 0;
+    visibility: hidden;
+    overflow: hidden;
+    user-select: none;
+    pointer-events: none;
   }
 
   .nav-list a:hover {

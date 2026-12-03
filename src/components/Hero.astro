@@ -2,23 +2,33 @@
 import site from '../../content/site.json';
 ---
 
-<section class="section hero" aria-labelledby="hero-title">
-  <p class="hero-affil">{site.instituteZh} · {site.lab}</p>
-  <h1 id="hero-title">{site.groupName} {site.navBrand}</h1>
-  <p class="hero-alias">{site.alias} · {site.fullName}</p>
-  <ul class="hero-directions" aria-label="Research directions">
-    {site.directions.map((d) => <li>{d}</li>)}
-  </ul>
+<section class="hero" aria-labelledby="hero-title">
+  <div class="container hero-inner">
+    <p class="hero-affil">{site.instituteZh} · {site.lab}</p>
+    <h1 id="hero-title">{site.groupName} {site.navBrand}</h1>
+    <p class="hero-alias">{site.alias} · {site.fullName}</p>
+    <ul class="hero-directions" aria-label="Research directions">
+      {site.directions.map((d) => <li>{d}</li>)}
+    </ul>
+  </div>
 </section>
 
 <style>
+  /* 通栏横幅：铺满页面内容视口宽度，纯 CSS 点阵纹理叠加浅蓝渐变 */
   .hero {
-    background: linear-gradient(180deg, var(--sky) 0%, #ffffff 100%);
+    background:
+      radial-gradient(rgb(27 120 191 / 0.11) 1px, transparent 1px),
+      linear-gradient(180deg, var(--sky) 0%, #ffffff 100%);
+    background-size: 24px 24px, auto;
     border-bottom: 1px solid var(--line);
     margin-block: 0;
-    margin-top: -8px;
     padding-block: 72px 56px;
     text-align: center;
+  }
+
+  /* 内层复用 .container，与下方区块左右边界对齐 */
+  .hero-inner {
+    display: block;
   }
 
   /* 四层命名体系：① 机构从属链（次要）→ ② 主名称 → ③ 别名·英文全称 → ④ 方向标签 */

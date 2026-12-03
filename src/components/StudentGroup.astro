@@ -65,7 +65,13 @@ const linkOf = (s: CollectionEntry<'students'>) =>
                     <span class="student-name">{s.data.name}</span>
                     <span class="direction-tags" role="list" aria-label="Research directions">
                       {s.data.directions.map((direction) => (
-                        <span class="direction-tag" role="listitem">
+                        <span
+                          class:list={[
+                            'direction-tag',
+                            { 'direction-tag--placeholder': direction.trim() === 'TBD' },
+                          ]}
+                          role="listitem"
+                        >
                           {direction}
                         </span>
                       ))}
@@ -104,7 +110,13 @@ const linkOf = (s: CollectionEntry<'students'>) =>
                     <span class="student-name">{s.data.name}</span>
                     <span class="direction-tags" role="list" aria-label="Research directions">
                       {s.data.directions.map((direction) => (
-                        <span class="direction-tag" role="listitem">
+                        <span
+                          class:list={[
+                            'direction-tag',
+                            { 'direction-tag--placeholder': direction.trim() === 'TBD' },
+                          ]}
+                          role="listitem"
+                        >
                           {direction}
                         </span>
                       ))}
@@ -197,6 +209,13 @@ const linkOf = (s: CollectionEntry<'students'>) =>
     max-width: 100%;
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+
+  /* 待定方向（TBD）保留展示，以低权重虚线占位弱化 */
+  .direction-tag--placeholder {
+    background: transparent;
+    border: 1px dashed var(--line);
+    color: #5a748e;
   }
 
   /* 007 FR-012 / FR-018：唯一链接标签沿用站点链接色板（--blue-deep，hover --blue） */

@@ -35,6 +35,18 @@ const { title, id, link } = Astro.props;
     margin: 0;
     font-size: 1.55rem;
     color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* 区块标题左侧主题蓝强调竖条 */
+  h2::before {
+    content: '';
+    inline-size: 4px;
+    block-size: 1.05em;
+    background: var(--blue);
+    border-radius: 2px;
   }
 
   .view-all {

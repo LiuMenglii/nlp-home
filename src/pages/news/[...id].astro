@@ -1,7 +1,7 @@
 ---
 import { getCollection, render } from 'astro:content';
 import BaseLayout from '../../components/BaseLayout.astro';
-import { withBase } from '../../utils';
+import { withBase, sortNewsEntries, estimateReadingMinutes } from '../../utils';
 import site from '../../../content/site.json';
 import newsWidgetsCssUrl from '../../styles/news-widgets.css?url';
 import { hasNewsWidgets } from '../../markdown/news-widgets.mjs';
@@ -9,37 +9,112 @@ import { hasNewsWidgets } from '../../markdown/news-widgets.mjs';
 // rest 参数 `[...id]`：`content/news/**/*.md` 的嵌套 id（如 `subdir/probe`）
 // 可直接映射为 `/news/subdir/probe/`，既有单段 id 的 URL 保持不变。
 export async function getStaticPaths() {
-  const news = await getCollection('news');
-  return news.map((entry) => ({
+  const news = sortNewsEntries(await getCollection('news'));
+  return news.map((entry, index) => ({
     params: { id: entry.id },
-    props: { entry },
+    props: {
+      entry,
+      // 排序为发布日期倒序：前一条更新、后一条更早
+      newerArticle: news[index - 1]
+        ? { id: news[index - 1].id, title: news[index - 1].data.title }
+        : null,
+      olderArticle: news[index + 1]
+        ? { id: news[index + 1].id, title: news[index + 1].data.title }
+        : null,
+    },
   }));
 }
 
-const { entry } = Astro.props;
-const { Content } = await render(entry);
+const { entry, newerArticle, olderArticle } = Astro.props;
+const { Content, headings } = await render(entry);
 const { title, date } = entry.data;
 const dateStr = date.toISOString().slice(0, 10);
+
+// 零 JS 静态目录：仅收录二级标题，达到 3 个才渲染
+const tocHeadings = headings.filter((h) => h.depth === 2);
+const hasToc = tocHeadings.length >= 3;
 
 // FR-031/032：控件样式仅在真正使用控件语法的详情页加载，
 // 其余详情页不加载控件资源（satteri 已把全局样式内联进文档）。
 const body = typeof entry.body === 'string' ? entry.body : '';
 const hasWidgets = hasNewsWidgets(body);
+const readingMinutes = estimateReadingMinutes(body);
 ---
 
-<BaseLayout title={`${title} · ${site.groupName} ${site.navBrand}`}>
+<BaseLayout
+  title={`${title} · ${site.groupName} ${site.navBrand}`}
+  description={entry.data.summary}
+>
   <Fragment slot="head">
     {hasWidgets && <link rel="stylesheet" href={newsWidgetsCssUrl} />}
   </Fragment>
   <article class="section news-article">
-    <header>
-      <h1>{title}</h1>
-      <time datetime={date.toISOString()}>{dateStr}</time>
-    </header>
-    <div class="news-body">
-      <Content />
+    <div class:list={['news-layout', { 'news-layout--with-toc': hasToc }]}>
+      <div class="news-main">
+        <header>
+          <h1 lang="zh-CN">{title}</h1>
+          <p class="news-meta">
+            <time datetime={date.toISOString()}>{dateStr}</time>
+            <span class="news-read-time">{readingMinutes} min read</span>
+          </p>
+        </header>
+
+        {
+          hasToc && (
+            <details class="news-toc news-toc--mobile">
+              <summary>Contents</summary>
+              <ol lang="zh-CN">
+                {tocHeadings.map((h) => (
+                  <li>
+                    <a href={`#${h.slug}`}>{h.text}</a>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )
+        }
+
+        <div class="news-body" lang="zh-CN">
+          <Content />
+        </div>
+
+        {
+          (newerArticle || olderArticle) && (
+            <nav class="news-pager" aria-label="Adjacent news">
+              {newerArticle && (
+                <a class="news-pager__link news-pager__link--newer" href={withBase(`/news/${newerArticle.id}/`)}>
+                  <span class="news-pager__label">← Newer</span>
+                  <span class="news-pager__title" lang="zh-CN">{newerArticle.title}</span>
+                </a>
+              )}
+              {olderArticle && (
+                <a class="news-pager__link news-pager__link--older" href={withBase(`/news/${olderArticle.id}/`)}>
+                  <span class="news-pager__label">Older →</span>
+                  <span class="news-pager__title" lang="zh-CN">{olderArticle.title}</span>
+                </a>
+              )}
+            </nav>
+          )
+        }
+
+        <p class="back"><a href={withBase('/news/')}>← All news</a></p>
+      </div>
+
+      {
+        hasToc && (
+          <aside class="news-toc news-toc--desktop" aria-label="Contents">
+            <p class="news-toc__title">Contents</p>
+            <ol lang="zh-CN">
+              {tocHeadings.map((h) => (
+                <li>
+                  <a href={`#${h.slug}`}>{h.text}</a>
+                </li>
+              ))}
+            </ol>
+          </aside>
+        )
+      }
     </div>
-    <p class="back"><a href={withBase('/news/')}>← All news</a></p>
   </article>
   {hasWidgets && (
   <script is:inline>
@@ -99,6 +174,19 @@ const hasWidgets = hasNewsWidgets(body);
 </BaseLayout>
 
 <style>
+  /* 单列阅读区：舒适阅读列宽 780px 居中；min-width: 0 保证块内滚动不撑破页面 */
+  .news-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .news-main {
+    width: 100%;
+    min-width: 0;
+    max-width: 780px;
+    margin-inline: auto;
+  }
+
   header {
     margin-bottom: 24px;
   }
@@ -110,7 +198,20 @@ const hasWidgets = hasNewsWidgets(body);
     line-height: 1.3;
   }
 
+  .news-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin: 0;
+  }
+
   time {
+    color: var(--ink-soft);
+    font-size: 1rem;
+  }
+
+  .news-read-time {
     color: var(--ink-soft);
     font-size: 1rem;
   }
@@ -128,12 +229,145 @@ const hasWidgets = hasNewsWidgets(body);
     margin: 16px 0;
   }
 
+  /* 跨系统安全的宽裕纯 CSS 锚点偏移：跳转后标题不被吸顶顶栏遮挡 */
   .news-body :global(h2) {
     margin-top: 32px;
+    scroll-margin-top: 96px;
+  }
+
+  @media (max-width: 520px) {
+    .news-body :global(h2) {
+      scroll-margin-top: 128px;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .news-body :global(h2) {
+      scroll-margin-top: 168px;
+    }
+  }
+
+  /* ---------- 目录 ---------- */
+
+  .news-toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+
+  .news-toc a {
+    display: block;
+    color: var(--blue-deep);
+    line-height: 1.45;
+  }
+
+  .news-toc__title {
+    margin: 0 0 12px;
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+
+  /* <1280px：正文顶部默认收起的折叠目录 */
+  .news-toc--mobile {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sky-soft);
+    padding: 10px 16px;
+    margin-bottom: 24px;
+    font-size: 0.95rem;
+  }
+
+  .news-toc--mobile summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--blue-deep);
+  }
+
+  .news-toc--mobile[open] summary {
+    margin-bottom: 12px;
+  }
+
+  .news-toc--desktop {
+    display: none;
+  }
+
+  /* ≥1280px：两列 Grid，右侧目录吸顶 */
+  @media (min-width: 1280px) {
+    .news-layout--with-toc {
+      grid-template-columns: minmax(0, 780px) minmax(240px, 1fr);
+      column-gap: 48px;
+      align-items: start;
+    }
+
+    .news-layout--with-toc .news-main {
+      margin-inline: 0;
+    }
+
+    .news-layout--with-toc .news-toc--mobile {
+      display: none;
+    }
+
+    .news-layout--with-toc .news-toc--desktop {
+      display: block;
+      position: sticky;
+      top: 88px;
+      max-height: calc(100vh - 112px);
+      overflow-y: auto;
+      font-size: 0.95rem;
+    }
+  }
+
+  /* ---------- 相邻文章导航 ---------- */
+
+  .news-pager {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+
+  .news-pager__link {
+    display: block;
+    min-width: 0;
+    color: var(--blue-deep);
+  }
+
+  .news-pager__label {
+    display: block;
+    font-size: 0.9rem;
+    color: var(--ink-soft);
+    margin-bottom: 2px;
+  }
+
+  .news-pager__title {
+    display: block;
+    line-height: 1.45;
+  }
+
+  .news-pager__link--older {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  @media (max-width: 575.98px) {
+    .news-pager {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .news-pager__link--older {
+      grid-column: auto;
+      text-align: left;
+    }
   }
 
   .back {
-    margin-top: 40px;
+    margin-top: 32px;
   }
 
   .back a {
